@@ -1,0 +1,167 @@
+# InfoMAE Fine-tuning Configuration
+# Based on Research Proposal
+
+model:
+  name: "infomae_finetune"
+  pretrained_model: "MCG-NJU/videomae-base-finetuned-kinetics"  # Pretrained VideoMAE
+  img_size: 224
+  patch_size: 16
+  num_frames: 16
+  tubelet_size: 2
+  freeze_encoder: true  # Encoder freeze (Bias+LN only)
+  
+infomae:
+  # Stage별 활성화
+  use_swa: false          # Option1: Surprisal-Weighted Attention
+  use_adaptive_masking: false  # Option2: Adaptive Masking
+  use_info_bottleneck: false   # IB regularization
+  
+  # SWA 파라미터
+  lambda_surprisal: 0.0   # Start from 0, warm-up to 1.5
+  lambda_warmup_epochs: 10
+  lambda_final: 1.5
+  
+  # Adaptive Masking 파라미터
+  gamma: 0.0              # Start from 0, warm-up to 1.5
+  gamma_warmup_epochs: 10
+  gamma_initial: 0.5
+  gamma_final: 1.5
+  alpha: 0.0              # Auto-adjust to maintain mask_ratio
+  mask_ratio: 0.75
+  
+  # Information Bottleneck
+  beta: 0.0               # Start from 0, gradually increase
+  beta_final: 0.05
+  
+  # Surprisal 업데이트
+  surprisal_update_interval: 2  # Every 2-3 epochs
+
+# Stage별 학습 설정
+stages:
+  # Stage 0: Sanity Check (5-10 epochs)
+  stage0:
+    name: "sanity"
+    epochs: 10
+    freeze_encoder: true
+    freeze_bias_ln: false  # Bias+LN 학습
+    use_swa: false
+    use_adaptive_masking: false
+    beta: 0.0
+    lr_decoder: 1.0e-4
+  
+  # Stage 1: SWA Only (10-20 epochs)
+  stage1:
+    name: "swa_only"
+    epochs: 20
+    freeze_encoder: true
+    freeze_bias_ln: false
+    use_swa: true
+    use_adaptive_masking: false
+    lambda_warmup: true
+    beta: 0.0
+    lr_decoder: 1.0e-4
+  
+  # Stage 2: SWA + Adaptive Masking (10-20 epochs)
+  stage2:
+    name: "swa_adaptive"
+    epochs: 20
+    freeze_encoder: true
+    freeze_bias_ln: false
+    use_swa: true
+    use_adaptive_masking: true
+    lambda_fixed: 1.5
+    gamma_warmup: true
+    beta: 0.02
+    lr_decoder: 1.0e-4
+  
+  # Stage 3: Partial Unfreeze (10-20 epochs)
+  stage3:
+    name: "partial_unfreeze"
+    epochs: 20
+    freeze_encoder: false
+    unfreeze_last_n_blocks: 2  # Last 2 blocks
+    freeze_bias_ln: false
+    use_swa: true
+    use_adaptive_masking: true
+    lambda_fixed: 1.5
+    gamma_fixed: 1.5
+    beta: 0.05
+    lr_encoder: 5.0e-6  # Very low for encoder
+    lr_decoder: 5.0e-5
+
+training:
+  batch_size: 12
+  num_workers: 8
+  pin_memory: true
+  
+  # Optimizer
+  optimizer: "adamw"
+  weight_decay: 0.05
+  betas: [0.9, 0.999]
+  
+  # Scheduler
+  scheduler: "cosine"
+  warmup_ratio: 0.1
+  min_lr: 1.0e-6
+  
+  # Regularization
+  grad_clip: 1.0
+  dropout: 0.1
+  use_ema: true
+  ema_decay: 0.999
+  
+  # Mixed precision
+  use_amp: true
+
+data:
+  dataset: "ucf101"  # ucf101, kinetics400, ucsd_ped2, avenue
+  data_path: "./data/ucf101"
+  split: 1  # UCF101 split
+  
+  # Augmentation
+  train_augment: "light"  # light RandAugment
+  test_augment: "center_crop"
+  
+  # Video sampling
+  sampling_rate: 2
+  num_sample: 1
+
+# Evaluation & Logging
+evaluation:
+  eval_interval: 1  # Every epoch
+  save_best: true
+  save_last: true
+  
+  # Linear probe
+  linear_probe: true
+  linear_probe_epochs: 20
+  linear_probe_lr: 3.0e-3
+  
+  # Metrics
+  metrics:
+    - "top1_acc"
+    - "top5_acc"
+    - "recon_loss"
+    - "attention_entropy"
+    - "surprisal_mean"
+    - "mask_ratio"
+    - "mi_proxy"
+
+logging:
+  use_wandb: true
+  project_name: "InfoMAE-Finetune"
+  log_interval: 50
+  save_interval: 5
+  output_dir: "./output/finetune"
+  
+  # Visualization
+  visualize_surprisal: true
+  visualize_attention: true
+  vis_interval: 5  # Every 5 epochs
+  num_vis_samples: 4
+
+device:
+  gpu_id: 0
+  seed: 42
+  deterministic: true  # For reproducibility
+
